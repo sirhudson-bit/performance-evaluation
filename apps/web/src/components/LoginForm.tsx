@@ -52,9 +52,9 @@ function StateIcon({ state }: { state: FieldState }) {
   );
 }
 
-export function LoginForm({ initialMode = 'password', onSwitchToRegister }: { initialMode?: Mode; onSwitchToRegister?: () => void }) {
+export function LoginForm() {
   const router = useRouter();
-  const [mode, setMode] = useState<Mode>(initialMode);
+  const [mode, setMode] = useState<Mode>('password');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
@@ -417,15 +417,6 @@ export function LoginForm({ initialMode = 'password', onSwitchToRegister }: { in
           </>
         )}
       </form>
-
-      {onSwitchToRegister ? (
-        <p className="border-t border-slate-100 pt-4 text-center text-xs text-slate-500 dark:border-slate-800">
-          حساب کاربری ندارید؟{' '}
-          <button type="button" className="font-bold text-brand-700 hover:underline dark:text-brand-300" onClick={onSwitchToRegister}>
-            ثبت‌نام کنید
-          </button>
-        </p>
-      ) : null}
     </div>
   );
 }
