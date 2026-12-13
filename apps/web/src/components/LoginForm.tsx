@@ -271,7 +271,7 @@ export function LoginForm() {
               onBlur={() => setTouched(true)}
               autoComplete={identifierKind === 'phone' ? 'tel' : 'username'}
               inputMode={identifierKind === 'phone' ? 'tel' : 'text'}
-              placeholder="name@company.com یا 09121234567"
+              placeholder={mode === 'otp' ? '09121234567' : 'name@company.com'}
               className={cn('ps-10 pe-8 text-left', stateRing(identifierState))}
               required
               disabled={mode === 'otp' && codeSent}
@@ -322,7 +322,11 @@ export function LoginForm() {
           <>
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-center dark:border-emerald-900 dark:bg-emerald-950/30">
               <p className="flex items-center justify-center gap-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
-                <BadgeCheck aria-hidden className="h-4 w-4" /> کد به {maskPhone(phone)} پیامک شد
+                <BadgeCheck aria-hidden className="h-4 w-4" /> کد به{' '}
+                <span dir="ltr" className="inline-block tabular-nums">
+                  {maskPhone(phone)}
+                </span>{' '}
+                پیامک شد
               </p>
             </div>
 
@@ -330,7 +334,7 @@ export function LoginForm() {
               <label htmlFor="otp-0" className="block text-[13px] font-semibold text-slate-700 dark:text-slate-300">
                 کد شش‌رقمی
               </label>
-              <div dir="ltr" className="flex justify-center gap-2">
+              <div dir="ltr" className="flex justify-center gap-1 sm:gap-2">
                 {Array.from({ length: OTP_LENGTH }).map((_, index) => (
                   <input
                     key={index}
@@ -347,7 +351,7 @@ export function LoginForm() {
                     aria-label={`رقم ${faDigits(index + 1)} کد`}
                     disabled={loading}
                     className={cn(
-                      'h-12 w-11 rounded-xl border bg-white text-center text-lg font-bold text-slate-900 shadow-sm outline-none transition',
+                      'h-11 w-9 rounded-xl border bg-white text-center text-base font-bold text-slate-900 shadow-sm outline-none transition sm:h-12 sm:w-11 sm:text-lg',
                       'focus:border-brand-500 focus:ring-4 focus:ring-brand-500/10 dark:bg-slate-800 dark:text-slate-100',
                       code[index] ? 'border-brand-400 bg-brand-50/40 dark:border-brand-600' : 'border-slate-200 dark:border-slate-700',
                     )}
