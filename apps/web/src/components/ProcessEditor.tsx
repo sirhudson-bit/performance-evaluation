@@ -212,7 +212,13 @@ export function ProcessEditor({ process, units, roles }: { process: Proc; units:
 
       <Card>
         <CardHeader title="وضعیت و عملیات" subtitle="فعال‌سازی، بایگانی یا حذف فرایند" />
-        <CardBody className="flex flex-wrap gap-2">
+        <CardBody className="space-y-3">
+          {process._count.cycles > 0 ? (
+            <Alert variant="info">
+              {faDigits(process._count.cycles)} دوره ارزیابی به این فرایند متصل است؛ حذف آن دوره‌ها را ناقص می‌کند. برای خروج از فهرست فعال، «بایگانی» را انتخاب کنید.
+            </Alert>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
           <Button
             type="button"
             variant="secondary"
@@ -250,6 +256,7 @@ export function ProcessEditor({ process, units, roles }: { process: Proc; units:
           >
             <Trash2 aria-hidden className="h-4 w-4" /> حذف
           </Button>
+          </div>
         </CardBody>
       </Card>
     </div>

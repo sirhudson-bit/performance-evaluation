@@ -27,7 +27,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
   const page = Math.max(1, Number(sp.page ?? 1));
   const perPage = Math.min(100, Math.max(5, Number(sp.perPage ?? 25)));
   const q = (sp.q ?? '').trim().slice(0, 120);
-  const status = ['active', 'suspended', 'archived'].includes(sp.status ?? '') ? sp.status! : '';
+  const status = ['pending', 'active', 'suspended', 'archived'].includes(sp.status ?? '') ? sp.status! : '';
   const query = new URLSearchParams({ page: String(page), perPage: String(perPage) });
   if (q) query.set('q', q);
   if (status) query.set('status', status);
@@ -67,6 +67,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
               </div>
               <Select name="status" defaultValue={status} aria-label="فیلتر وضعیت" className="h-9 w-32 text-xs">
                 <option value="">همه وضعیت‌ها</option>
+                <option value="pending">در انتظار تأیید</option>
                 <option value="active">فعال</option>
                 <option value="suspended">معلق</option>
                 <option value="archived">بایگانی</option>

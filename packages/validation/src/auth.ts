@@ -1,11 +1,25 @@
 import { z } from 'zod';
-import { email, password, persianName, optionalPhone } from './common.js';
+import { email, password, persianName, optionalPhone, mobile } from './common.js';
 
-export const loginSchema = z.object({
-  email,
-  password: z.string().min(1, 'رمز عبور را وارد کنید.').max(200),
-  totp: z.string().trim().optional(),
-});
+/**
+ * Login accepts an email address *or* a mobile number.
+ *
+ * `identifier` is what the current form sends; `email`/`phone` stay accepted so
+ * an older client (or a saved integration) keeps working. The API normalises a
+ * mobile and looks the account up by phone, otherwise by email.
+ */
+export const loginSchema = z
+  .object({
+    identifier: z.string().trim().min(3, 'ایمیل یا شماره همراه را وارد کنید.').max(200).optional(),
+    email: email.optional(),
+    phone: mobile.optional(),
+    password: z.string().min(1, 'رمز عبور را وارد کنید.').max(200),
+    totp: z.string().trim().optional(),
+  })
+  .refine((value) => Boolean(value.identifier || value.email || value.phone), {
+    message: 'ایمیل یا شماره همراه را وارد کنید.',
+    path: ['identifier'],
+  });
 
 export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'رمز عبور فعلی را وارد کنید.'),
@@ -29,16 +43,31 @@ export const mfaCodeSchema = z.object({
   code: z.string().trim().regex(/^\d{6}$/, 'کد شش‌رقمی را وارد کنید.'),
 });
 
-/** Request a one-time login code by email (sent as an SMS to the stored phone). */
-export const otpRequestSchema = z.object({ email });
+/** The one-time code is requested for a mobile number and texted to that number. */
+export const otpRequestSchema = z.object({ phone: mobile });
 
 /** Verify a one-time login code. Persian digits are normalised in the API. */
 export const otpVerifySchema = z.object({
-  email,
+  phone: mobile,
   code: z
     .string()
     .trim()
     .regex(/^[0-9۰-۹]{6}$/, 'کد شش‌رقمی را وارد کنید.'),
+});
+
+/**
+ * Self-registration.
+ *
+ * The created account is `pending`: it has no access until an administrator
+ * approves it from the user list, so the public form cannot hand out
+ * permissions. `name` is deliberately looser than `persianName` — rejecting a
+ * mixed-script or company-registered name would make the form unusable.
+ */
+export const registerSchema = z.object({
+  name: z.string().trim().min(3, 'نام و نام خانوادگی را کامل وارد کنید.').max(80),
+  email,
+  phone: mobile,
+  password,
 });
 
 export const consentSchema = z.object({

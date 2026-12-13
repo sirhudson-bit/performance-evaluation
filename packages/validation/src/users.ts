@@ -17,7 +17,8 @@ export const userUpdateSchema = z.object({
   email: email.optional(),
   phone: optionalPhone,
   roleIds: z.array(z.coerce.number().int().positive()).optional(),
-  status: z.enum(['active', 'suspended', 'archived']).optional(),
+  // `pending` covers self-registered accounts waiting for an administrator.
+  status: z.enum(['pending', 'active', 'suspended', 'archived']).optional(),
   departmentId: z.coerce.number().int().positive().nullable().optional(),
 });
 

@@ -49,7 +49,7 @@ usersRouter.get(
     const auth = getAuth(req);
     const orgId = requireOrganization(auth);
     const { page, perPage, q } = query<{ page: number; perPage: number; q?: string }>(req);
-    const status = typeof req.query.status === 'string' && ['active', 'suspended', 'archived'].includes(req.query.status) ? req.query.status : undefined;
+    const status = typeof req.query.status === 'string' && ['pending', 'active', 'suspended', 'archived'].includes(req.query.status) ? req.query.status : undefined;
     const where = {
       organizationId: orgId,
       ...(status ? { status } : {}),

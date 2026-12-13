@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { apiClient, ApiClientError } from '@/lib/client';
 import { Button, Field, Input, Textarea, Select, Alert } from '@/components/ui';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { MoreHorizontal, Pencil, KeyRound, Mail, Trash2 } from 'lucide-react';
+import { MoreHorizontal, Pencil, KeyRound, Mail, Trash2, BadgeCheck } from 'lucide-react';
 import { PasswordInput } from '@/components/PasswordInput';
 import { password as passwordSchema } from '@pe/validation';
 import { JalaliDateInput } from '@/components/JalaliDateInput';
@@ -170,6 +170,7 @@ export function UserEditForm({ user, roles, departments, onDone }: { user: EditU
         <Field label="ایمیل" htmlFor={`eu-email-${user.id}`}><Input id={`eu-email-${user.id}`} dir="ltr" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
         <Field label="تلفن" htmlFor={`eu-phone-${user.id}`}><Input id={`eu-phone-${user.id}`} dir="ltr" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
         <Field label="وضعیت" htmlFor={`eu-status-${user.id}`}><Select id={`eu-status-${user.id}`} value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="pending">در انتظار تأیید</option>
           <option value="active">فعال</option><option value="suspended">معلق</option><option value="archived">بایگانی</option>
         </Select></Field>
       </div>
@@ -273,6 +274,12 @@ export function UserRowActions({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-56">
+            {user.status === 'pending' ? (
+              <DropdownMenuItem disabled={busy} onSelect={() => void act(() => apiClient('PATCH', `/users/${user.id}`, { status: 'active' }), 'حساب تأیید و فعال شد.')}>
+                <BadgeCheck aria-hidden className="h-4 w-4" />
+                تأیید حساب ثبت‌نام‌شده
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuItem disabled={busy} onSelect={() => void issueResetLink()}>
               <Mail aria-hidden className="h-4 w-4" />
               ارسال پیوند بازنشانی
@@ -429,7 +436,11 @@ export function QuestionForm({ categories, initial, onDone }: { categories: { id
           };
           if (editing && initial) {
             await apiClient('PATCH', `/questions/${initial.id}`, payload);
-            router.push('/admin/questions');
+            if (onDone) {
+              onDone();
+            } else {
+              router.push('/admin/questions');
+            }
             router.refresh();
           } else {
             await apiClient('POST', '/questions', { ...payload, stableKey });

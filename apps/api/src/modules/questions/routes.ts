@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { questionSchema, questionUpdateSchema, questionCategorySchema } from '@pe/validation';
+import { questionSchema, questionUpdateSchema, questionCategorySchema, questionBulkIdsSchema, questionBulkUpdateSchema } from '@pe/validation';
 import { db } from '../../db.js';
 import { asyncHandler, conflict, notFound, sendData } from '../../lib/http.js';
 import { recordAudit } from '../../lib/audit.js';
@@ -213,5 +213,148 @@ questionsRouter.post(
     await db.question.update({ where: { id }, data: { status: 'archived' } });
     await recordAudit({ organizationId: orgId, actorUserId: auth.id, action: 'question.archived', entityType: 'question', entityId: id }, req);
     sendData(res, { ok: true });
+  }),
+);
+
+// --- Delete (single + bulk) ------------------------------------------------
+/**
+ * How many form versions already reference this question.
+ *
+ * A `FormQuestion` points at a `QuestionVersion` row, and that relation is
+ * `onDelete: Restrict`; deleting a used question would either fail with a
+ * foreign-key error or (worse) rewrite the meaning of a published form. Used
+ * questions are therefore archived instead, and the API says exactly that.
+ */
+async function formUsageCount(ids: number[]): Promise<Map<number, number>> {
+  const rows = await db.formQuestion.findMany({
+    where: { questionVersion: { questionId: { in: ids } } },
+    select: { questionVersion: { select: { questionId: true } } },
+  });
+  const counts = new Map<number, number>();
+  for (const row of rows) {
+    const key = row.questionVersion.questionId;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
+}
+
+questionsRouter.delete(
+  '/:id',
+  requirePermission('questions.archive'),
+  asyncHandler(async (req, res) => {
+    const auth = getAuth(req);
+    const orgId = requireOrganization(auth);
+    const id = Number(req.params.id);
+    const question = await db.question.findFirst({ where: { id, organizationId: orgId }, select: { id: true, title: true } });
+    if (!question) throw notFound();
+
+    const usage = (await formUsageCount([id])).get(id) ?? 0;
+    if (usage > 0) {
+      throw conflict('این پرسش در فرم‌های ارزیابی استفاده شده است و حذف آن نتایج قبلی را خراب می‌کند؛ به‌جای حذف، آن را بایگانی کنید.', [
+        { path: 'id', message: 'پرسش در فرم‌ها استفاده شده است.' },
+      ]);
+    }
+
+    await db.question.delete({ where: { id } });
+    await recordAudit({ organizationId: orgId, actorUserId: auth.id, action: 'question.deleted', entityType: 'question', entityId: id, before: { title: question.title } }, req);
+    sendData(res, { ok: true });
+  }),
+);
+
+/**
+ * Bulk delete. Per-row outcome so one used question never aborts the batch:
+ * `deleted` ids are gone, `blocked` ids need archiving, `missing` were not in
+ * this organization (already deleted, or a forged id).
+ */
+questionsRouter.post(
+  '/bulk-delete',
+  requirePermission('questions.archive'),
+  validateBody(questionBulkIdsSchema),
+  asyncHandler(async (req, res) => {
+    const auth = getAuth(req);
+    const orgId = requireOrganization(auth);
+    const ids = [...new Set((req.body as { ids: number[] }).ids)];
+
+    const questions = await db.question.findMany({
+      where: { id: { in: ids }, organizationId: orgId },
+      select: { id: true, title: true },
+    });
+    const found = new Set(questions.map((q) => q.id));
+    const usage = await formUsageCount(questions.map((q) => q.id));
+
+    const deleted: number[] = [];
+    const blocked: { id: number; title: string; reason: string }[] = [];
+
+    for (const question of questions) {
+      const used = usage.get(question.id) ?? 0;
+      if (used > 0) {
+        blocked.push({
+          id: question.id,
+          title: question.title,
+          reason: `در ${used.toLocaleString('fa-IR')} فرم استفاده شده است`,
+        });
+        continue;
+      }
+      await db.question.delete({ where: { id: question.id } });
+      deleted.push(question.id);
+    }
+
+    await recordAudit(
+      { organizationId: orgId, actorUserId: auth.id, action: 'question.bulk_deleted', entityType: 'question', after: { deleted: deleted.length, blocked: blocked.length } },
+      req,
+    );
+    sendData(res, { deleted, blocked, missing: ids.filter((id) => !found.has(id)) });
+  }),
+);
+
+/**
+ * Bulk edit of the metadata an operator actually sets in a table: category,
+ * status, weight and required. A weight/required change alters scoring, so it
+ * mints a new immutable question version exactly like a single edit does.
+ */
+questionsRouter.post(
+  '/bulk-update',
+  requirePermission('questions.edit'),
+  validateBody(questionBulkUpdateSchema),
+  asyncHandler(async (req, res) => {
+    const auth = getAuth(req);
+    const orgId = requireOrganization(auth);
+    const { ids, patch } = req.body as {
+      ids: number[];
+      patch: { categoryId?: number | null; status?: string; weight?: number; required?: boolean };
+    };
+    const uniqueIds = [...new Set(ids)];
+
+    const questions = await db.question.findMany({ where: { id: { in: uniqueIds }, organizationId: orgId } });
+    if (questions.length === 0) throw notFound();
+
+    if (patch.categoryId !== undefined && patch.categoryId !== null) {
+      const category = await db.questionCategory.findFirst({ where: { id: patch.categoryId, organizationId: orgId } });
+      if (!category) throw notFound('دسته انتخاب‌شده یافت نشد.');
+    }
+
+    const data = {
+      ...(patch.categoryId !== undefined ? { categoryId: patch.categoryId } : {}),
+      ...(patch.status !== undefined ? { status: patch.status } : {}),
+      ...(patch.weight !== undefined ? { weight: patch.weight } : {}),
+      ...(patch.required !== undefined ? { required: patch.required } : {}),
+    };
+    const scoringChanged = patch.weight !== undefined || patch.required !== undefined;
+
+    await db.question.updateMany({ where: { id: { in: questions.map((q) => q.id) }, organizationId: orgId }, data });
+
+    if (scoringChanged) {
+      for (const question of questions) {
+        const nextVersion = question.currentVersion + 1;
+        await db.question.update({ where: { id: question.id }, data: { currentVersion: nextVersion } });
+        await createQuestionVersion(question.id, nextVersion, auth.id);
+      }
+    }
+
+    await recordAudit(
+      { organizationId: orgId, actorUserId: auth.id, action: 'question.bulk_updated', entityType: 'question', after: { count: questions.length, ...patch } },
+      req,
+    );
+    sendData(res, { updated: questions.length, versioned: scoringChanged });
   }),
 );

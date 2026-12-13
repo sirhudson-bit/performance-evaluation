@@ -45,6 +45,31 @@ export const questionSchema = z.object({
 export const questionUpdateSchema = questionSchema.partial();
 
 /**
+ * Bulk selection actions in the question bank.
+ *
+ * The operator ticks rows in the table; both endpoints take the ids and apply
+ * one rule per question, so a selection can never silently touch a row that
+ * belongs to another organization (the route scopes the query).
+ */
+export const questionBulkIdsSchema = z.object({
+  ids: z.array(z.coerce.number().int().positive()).min(1, 'هیچ پرسشی انتخاب نشده است.').max(200, 'در هر بار حداکثر ۲۰۰ پرسش قابل انتخاب است.'),
+});
+
+/** Fields a bulk edit may touch; anything that changes scoring bumps a version. */
+export const questionBulkPatchSchema = z.object({
+  categoryId: z.coerce.number().int().positive().nullable().optional(),
+  status: z.enum(['draft', 'active', 'inactive', 'archived']).optional(),
+  weight: z.coerce.number().min(0).max(1000).optional(),
+  required: z.boolean().optional(),
+});
+
+export const questionBulkUpdateSchema = questionBulkIdsSchema.extend({
+  patch: questionBulkPatchSchema.refine((patch) => Object.values(patch).some((value) => value !== undefined), {
+    message: 'برای ویرایش گروهی، حداقل یک مقدار انتخاب کنید.',
+  }),
+});
+
+/**
  * One row of a bulk question-bank import.
  *
  * `stableKey` is normalised by the preview step (lowercased, non `[a-z0-9_]`

@@ -41,6 +41,34 @@ export const optionalPhone = z
   .optional()
   .or(z.literal('').transform(() => undefined));
 
+/** Persian/Arabic digits and +98 / 0098 prefixes → bare `09xxxxxxxxx`. */
+export function normalizeMobile(input: string): string {
+  const latin = input
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[^\d+]/g, '');
+  let digits = latin.replace(/^\+/, '');
+  if (digits.startsWith('0098')) digits = digits.slice(4);
+  else if (digits.startsWith('98') && digits.length === 12) digits = digits.slice(2);
+  if (digits.length === 10 && digits.startsWith('9')) return `0${digits}`;
+  return digits;
+}
+
+/**
+ * A required Iranian mobile number, normalised to `09xxxxxxxxx`.
+ *
+ * The transform runs before validation so the API (and the browser form, which
+ * reuses this schema) accept «۰۹۱۲ ۱۲۳ ۴۵۶۷» and store/lookup one canonical
+ * shape. Identification by mobile would silently fail on a Persian-digit copy
+ * without this step.
+ */
+export const mobile = z
+  .string()
+  .trim()
+  .min(1, 'شماره همراه را وارد کنید.')
+  .transform((value) => normalizeMobile(value))
+  .refine((value) => /^09\d{9}$/.test(value), 'شماره همراه معتبر نیست؛ نمونه: ۰۹۱۲۱۲۳۴۵۶۷');
+
 export const nonEmptyString = z.string().trim().min(1, 'این فیلد الزامی است.');
 
 export const pagination = z.object({

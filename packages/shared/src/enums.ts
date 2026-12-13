@@ -20,6 +20,7 @@ function entry(fa: string, tone: Tone): EnumEntry {
 export const ENUMS = {
   userStatus: {
     active: entry('فعال', 'success'),
+    pending: entry('در انتظار تأیید', 'info'),
     suspended: entry('معلق', 'warning'),
     archived: entry('بایگانی‌شده', 'muted'),
   },

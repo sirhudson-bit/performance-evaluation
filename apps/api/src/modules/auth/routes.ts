@@ -13,6 +13,8 @@ import {
   consentSchema,
   otpRequestSchema,
   otpVerifySchema,
+  registerSchema,
+  normalizeMobile,
 } from '@pe/validation';
 import { db } from '../../db.js';
 import { config } from '../../config.js';
@@ -24,7 +26,7 @@ import { sendMail } from '../../lib/mailer.js';
 import { otpMessage, readSmsSettings, sendSms } from '../../lib/sms.js';
 import { attachAuth, getAuth, requireAuth, SESSION_COOKIE } from '../../middleware/auth.js';
 import { issueCsrf } from '../../middleware/csrf.js';
-import { loginLimiter, otpRequestLimiter, otpVerifyLimiter, resetLimiter } from '../../middleware/rateLimit.js';
+import { loginLimiter, otpRequestLimiter, otpVerifyLimiter, registerLimiter, resetLimiter } from '../../middleware/rateLimit.js';
 import { validateBody } from '../../middleware/validate.js';
 
 export const authRouter = Router();
@@ -60,6 +62,36 @@ function publicUser(user: {
   };
 }
 
+/**
+ * Resolves an account from an "email OR mobile" identifier.
+ *
+ * Phone numbers are matched in both stored shapes (`09xxxxxxxxx` and the bare
+ * `9xxxxxxxxx` that a spreadsheet import can produce), because login must not
+ * depend on which one the operator typed years ago.
+ */
+async function findUserByIdentifier(identifier: string) {
+  const trimmed = identifier.trim();
+  const normalized = normalizeMobile(trimmed);
+  if (!trimmed.includes('@') && /^09\d{9}$/.test(normalized)) {
+    return db.user.findFirst({
+      where: { phone: { in: [normalized, normalized.slice(1)] } },
+      orderBy: { id: 'asc' },
+      include: { roles: { include: { role: true } } },
+    });
+  }
+  return db.user.findFirst({
+    where: { email: trimmed.toLowerCase() },
+    orderBy: { id: 'asc' },
+    include: { roles: { include: { role: true } } },
+  });
+}
+
+/** Explains *why* a valid password still cannot open a session. */
+function inactiveAccountMessage(status: string): string {
+  if (status === 'pending') return 'حساب شما در انتظار تأیید مدیر سامانه است. پس از تأیید می‌توانید وارد شوید.';
+  return 'حساب کاربری فعال نیست.';
+}
+
 // --- CSRF bootstrap --------------------------------------------------------
 authRouter.get('/csrf', (req, res) => {
   const token = issueCsrf(res);
@@ -72,23 +104,20 @@ authRouter.post(
   loginLimiter,
   validateBody(loginSchema),
   asyncHandler(async (req, res) => {
-    const { email, password, totp } = req.body as { email: string; password: string; totp?: string };
+    const body = req.body as { identifier?: string; email?: string; phone?: string; password: string; totp?: string };
+    const identifier = (body.identifier ?? body.email ?? body.phone ?? '').trim();
 
-    const user = await db.user.findFirst({
-      where: { email },
-      orderBy: { id: 'asc' },
-      include: { roles: { include: { role: true } } },
-    });
+    const user = await findUserByIdentifier(identifier);
 
-    // Identical message for unknown email and wrong password (no enumeration).
-    const invalid = unauthorized('ایمیل یا رمز عبور نادرست است.');
+    // Identical message for unknown identifier and wrong password (no enumeration).
+    const invalid = unauthorized('ایمیل/شماره همراه یا رمز عبور نادرست است.');
     if (!user) throw invalid;
-    if (!bcrypt.compareSync(password, user.passwordHash)) throw invalid;
-    if (user.status !== 'active') throw unauthorized('حساب کاربری فعال نیست.');
+    if (!bcrypt.compareSync(body.password, user.passwordHash)) throw invalid;
+    if (user.status !== 'active') throw unauthorized(inactiveAccountMessage(user.status));
 
     if (user.mfaEnabled && user.mfaSecret) {
-      if (!totp) throw badRequest('کد تأیید دومرحله‌ای را وارد کنید.');
-      const ok = authenticator.check(totp, user.mfaSecret);
+      if (!body.totp) throw badRequest('کد تأیید دومرحله‌ای را وارد کنید.');
+      const ok = authenticator.check(body.totp, user.mfaSecret);
       if (!ok) throw unauthorized('کد تأیید دومرحله‌ای نادرست است.');
     }
 
@@ -136,9 +165,10 @@ authRouter.post(
   otpRequestLimiter,
   validateBody(otpRequestSchema),
   asyncHandler(async (req, res) => {
-    const { email } = req.body as { email: string };
+    // `mobile` in the schema already normalised this to 09xxxxxxxxx.
+    const { phone } = req.body as { phone: string };
     const user = await db.user.findFirst({
-      where: { email },
+      where: { phone: { in: [phone, phone.slice(1)] } },
       orderBy: { id: 'asc' },
       select: { id: true, name: true, phone: true, status: true, organizationId: true },
     });
@@ -147,9 +177,9 @@ authRouter.post(
     const generic = {
       ok: true,
       expiresIn: Math.floor(OTP_TTL_MS / 1000),
-      message: 'اگر حسابی با این ایمیل و شماره همراه ثبت‌شده وجود داشته باشد، کد ورود ارسال شد.',
+      message: 'اگر حسابی با این شماره همراه وجود داشته باشد، کد ورود پیامک شد.',
     };
-    if (!user || user.status !== 'active' || !user.phone) {
+    if (!user || user.status !== 'active') {
       sendData(res, generic);
       return;
     }
@@ -174,7 +204,9 @@ authRouter.post(
 
     const result = await sendSms({
       organizationId,
-      to: user.phone,
+      // The account's own stored number is the delivery target; the request
+      // number only identifies the account.
+      to: user.phone ?? phone,
       // With a service pattern the panel owns the wording and expects only the
       // variable value (the code); otherwise send the configured template.
       text: settings.otpPatternId ? code : otpMessage(settings.otpText, code),
@@ -208,12 +240,12 @@ authRouter.post(
   otpVerifyLimiter,
   validateBody(otpVerifySchema),
   asyncHandler(async (req, res) => {
-    const { email } = req.body as { email: string };
+    const { phone } = req.body as { phone: string };
     const code = normalizeOtpDigits((req.body as { code: string }).code);
     const invalid = badRequest('کد وارد‌شده نامعتبر یا منقضی شده است. دوباره درخواست کنید.');
 
     const user = await db.user.findFirst({
-      where: { email },
+      where: { phone: { in: [phone, phone.slice(1)] } },
       orderBy: { id: 'asc' },
       select: {
         id: true,
@@ -264,6 +296,71 @@ authRouter.post(
       req,
     );
     sendData(res, { user: publicUser(user) });
+  }),
+);
+
+// --- Self-registration (pending approval) ----------------------------------
+/**
+ * Public registration creates a `pending` account with the default employee
+ * role. Nothing is granted until an administrator approves it, so an open form
+ * cannot hand out access; the password is hashed with the same cost as an
+ * admin-created account.
+ */
+authRouter.post(
+  '/register',
+  registerLimiter,
+  validateBody(registerSchema),
+  asyncHandler(async (req, res) => {
+    const { name, email: mail, phone, password: rawPassword } = req.body as {
+      name: string;
+      email: string;
+      phone: string;
+      password: string;
+    };
+
+    const organization = await db.organization.findFirst({ orderBy: { id: 'asc' }, select: { id: true } });
+    if (!organization) throw serviceUnavailable('سازمانی برای ثبت‌نام تنظیم نشده است.');
+
+    const [emailTaken, phoneTaken] = await Promise.all([
+      db.user.findFirst({ where: { organizationId: organization.id, email: mail }, select: { id: true } }),
+      db.user.findFirst({ where: { organizationId: organization.id, phone: { in: [phone, phone.slice(1)] } }, select: { id: true } }),
+    ]);
+    if (emailTaken) throw conflict('حسابی با این ایمیل وجود دارد. وارد شوید یا رمز عبور را بازیابی کنید.', [{ path: 'email', message: 'این ایمیل قبلاً ثبت شده است.' }]);
+    if (phoneTaken) throw conflict('این شماره همراه قبلاً ثبت شده است.', [{ path: 'phone', message: 'این شماره همراه قبلاً ثبت شده است.' }]);
+
+    const user = await db.user.create({
+      data: {
+        organizationId: organization.id,
+        name,
+        email: mail,
+        phone,
+        passwordHash: bcrypt.hashSync(rawPassword, 12),
+        status: 'pending',
+      },
+    });
+
+    // Default self-service role: approving the account is one click and never
+    // leaves the new user with an empty sidebar.
+    const employeeRole = await db.role.findFirst({ where: { organizationId: organization.id, key: 'employee' }, select: { id: true } });
+    if (employeeRole) await db.userRole.create({ data: { userId: user.id, roleId: employeeRole.id } });
+
+    await recordAudit(
+      {
+        organizationId: organization.id,
+        actorUserId: user.id,
+        action: 'auth.registered',
+        entityType: 'user',
+        entityId: user.id,
+        after: { email: mail, status: 'pending' },
+      },
+      req,
+    );
+
+    sendData(
+      res,
+      { ok: true, status: 'pending', message: 'درخواست ثبت‌نام ثبت شد. پس از تأیید مدیر سامانه می‌توانید وارد شوید.' },
+      201,
+    );
   }),
 );
 
