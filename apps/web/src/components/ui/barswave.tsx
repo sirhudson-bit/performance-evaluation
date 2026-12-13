@@ -100,8 +100,8 @@ export function BarsWave({
               ...(fillColor && variant === 'filled' ? { backgroundColor: fillColor } : {}),
               ...(borderColor && variant === 'outlined' ? { borderColor } : {}),
               opacity: barOpacity,
-              height: `${bar.heights[0] ?? minHeight}%`,
             }}
+            initial={{ height: `${bar.heights[0] ?? minHeight}%` }}
             animate={reduceMotion ? undefined : { height: bar.heights.map((height) => `${height}%`) }}
             transition={{
               duration: bar.duration,
