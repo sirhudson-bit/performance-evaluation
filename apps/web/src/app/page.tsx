@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { getSession } from '@/lib/api';
 import { LinkButton } from '@/components/ui';
+import { BarsWave } from '@/components/ui/barswave';
 
 const FEATURES = [
   {
@@ -108,6 +109,22 @@ export default async function LandingPage() {
       <section className="relative overflow-hidden">
         <div aria-hidden className="pointer-events-none absolute -right-40 -top-48 h-[34rem] w-[34rem] rounded-full bg-brand-400/15 blur-3xl dark:bg-brand-500/10" />
         <div aria-hidden className="pointer-events-none absolute -bottom-48 -left-32 h-[30rem] w-[30rem] rounded-full bg-sky-300/20 blur-3xl dark:bg-sky-500/5" />
+
+        {/* Animated equalizer bars rising behind the hero copy (decorative only). */}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[64%] [mask-image:linear-gradient(to_top,black_30%,transparent_100%)]"
+        >
+          <BarsWave
+            barCount={22}
+            minHeight={16}
+            maxHeight={92}
+            variant="filled"
+            animationDuration={3.2}
+            barClassName="bg-gradient-to-t from-brand-500/30 via-brand-400/15 to-sky-400/5 dark:from-brand-400/25 dark:via-sky-300/10 dark:to-transparent"
+            className="h-full w-full"
+          />
+        </div>
 
         <div className="relative mx-auto grid max-w-6xl items-center gap-14 px-4 pb-20 pt-14 sm:px-6 lg:grid-cols-[1.02fr_0.98fr] lg:pb-28 lg:pt-20">
           <div className="min-w-0">
