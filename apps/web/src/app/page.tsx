@@ -16,6 +16,7 @@ import {
 import { getSession } from '@/lib/api';
 import { LinkButton } from '@/components/ui';
 import { BarsWave } from '@/components/ui/barswave';
+import { ThemeToggle } from '@/components/ThemeToggle';
 
 const FEATURES = [
   {
@@ -98,6 +99,9 @@ export default async function LandingPage() {
                 راهنما
               </Link>
             )}
+            <span className="flex items-center overflow-hidden rounded-xl border border-slate-200/80 bg-white/70 text-slate-600 shadow-sm dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-300">
+              <ThemeToggle />
+            </span>
             <LinkButton href={primaryHref} size="sm">
               {primaryLabel}
               <ArrowLeft aria-hidden className="h-3.5 w-3.5" />
